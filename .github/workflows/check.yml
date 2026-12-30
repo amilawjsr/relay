@@ -1,0 +1,26 @@
+name: Check Relay
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test
+      - name: Build macOS bridge
+        if: runner.os == 'macOS'
+        run: bash -n install.sh && ./build-bridge.sh
+      - name: Check Windows installer
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          [void][scriptblock]::Create((Get-Content -Raw install.ps1))
