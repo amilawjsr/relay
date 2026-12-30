@@ -20,7 +20,7 @@ gh repo clone amilawjsr/relay "$HOME\Relay" -- --branch feat/voice-workspace; if
 
 The installer checks dependencies, downloads a checksum-verified Whisper Large v3 Turbo quantized model (574 MB), then opens [Relay](http://127.0.0.1:4783/). Windows also downloads a verified x64 whisper.cpp release. Allow time for downloads and any OS prompts. An existing Node installation should be version 22.12 or newer. macOS needs Xcode Command Line Tools for the optional desktop bridge.
 
-**Reopen** with Relay in your user Applications folder on Mac or the Start menu on Windows. On Mac, `~/.local/bin/relay` also works. From the checkout, `node launch.mjs` starts the portal, `node relay.mjs` opens the interactive terminal, and `node server.mjs` runs the server in the foreground. Stop a background server by ending its Node process after all runs finish. To update, stop Relay, run `git pull --ff-only` in the checkout and rerun the installer. No npm install is required.
+**Reopen** with Relay in your user Applications folder on Mac or the Start menu on Windows. On Mac, `~/.local/bin/relay` also works. From the checkout, `node launch.mjs` starts the portal, `node relay.mjs` opens the interactive terminal, and `node server.mjs` runs the server in the foreground. Use `node launch.mjs --stop` to stop the background server after all runs finish. To update, stop Relay, run `git pull --ff-only` in the checkout and rerun the installer. No npm install is required.
 
 ## Give Relay a goal
 

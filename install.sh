@@ -9,7 +9,7 @@ mkdir -p "$data" "$HOME/.local/bin" "$HOME/Applications"
 if ! command -v node >/dev/null || ! node -e 'process.exit(Number(process.versions.node.split(".")[0]<22))'; then
   brew install node
 fi
-command -v whisper-cli >/dev/null || brew install whisper-cpp
+command -v whisper-cli >/dev/null || brew install whisper.cpp
 command -v gh >/dev/null || brew install gh
 command -v git >/dev/null || brew install git
 model="$data/turbo.bin"

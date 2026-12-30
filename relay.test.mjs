@@ -69,6 +69,11 @@ if(process.argv.includes('app-server')){
 else{
  const prompt=fs.readFileSync(0,'utf8')
  const lead=prompt.includes('Make one decision')
+ if(prompt.includes('Quota trial') && process.argv.includes('exec')){
+   output({type:'turn.failed',error:{message:'rate limit exceeded'}})
+   process.exitCode=1
+   return
+ }
  let result='Ready'
  if(lead)result=JSON.stringify(prompt.includes('"result":"Ready"')?{action:'finish',outcome:'Complete'}:{action:'delegate',id:1,task:'Build page'})
  else fs.writeFileSync('index.html','<h1>Ready</h1>')
@@ -124,7 +129,7 @@ else{
     const cwd = (await api('folder', { cwd: project })).cwd
     const state = await api('state')
     assert.equal(state.agents.codex.limits[0].left, 5)
-    const run = await api('run', { cwd, goal: 'Make a page' })
+    let run = await api('run', { cwd, goal: 'Make a page' })
     const until = async (f) => {
       for (let i = 0; i < 140; i++) {
         const r = await api('detail', run)
@@ -153,6 +158,29 @@ else{
     const url = await api('preview', { ...run, file: 'index.html' })
     assert.equal(await (await fetch(url)).text(), '<h1>Ready</h1>')
     await assert.rejects(api('inspect', { ...run, file: '../secrets' }))
+    run = await api('run', { cwd, goal: 'Quota trial' })
+    const initial = await until((r) => r.choice)
+    await assert.rejects(api('shutdown'), /Finish active work/)
+    await api('resolve', {
+      ...run,
+      agent: 'codex',
+      ticket: initial.choice.ticket,
+    })
+    const retry = await until((r) => r.choice && r.steps.length === 2)
+    assert.match(retry.choice.reason, /rate limit/)
+    assert.equal(retry.steps[0].status, 'Failed')
+    await api('resolve', {
+      ...run,
+      agent: 'claude',
+      ticket: retry.choice.ticket,
+    })
+    const handoff = await until((r) => r.choice?.role === 'Builder')
+    await api('resolve', {
+      ...run,
+      agent: 'claude',
+      ticket: handoff.choice.ticket,
+    })
+    assert.equal((await until((r) => r.status === 'Done')).outcome, 'Complete')
     const second = await api('run', { cwd, goal: 'Stop me' })
     await api('stop', second)
     await delay(150)

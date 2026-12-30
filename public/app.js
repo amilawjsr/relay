@@ -226,9 +226,15 @@ function usage() {
     let all = state.runs
       .flatMap((r) => r.steps)
       .filter((s) => s.agent === k && s.start)
-    return [k, a.name, all.reduce((n, s) => n + (s.tokens || 0), 0), all.length]
+    return [
+      k,
+      a.name,
+      all.reduce((n, s) => n + (s.tokens || 0), 0),
+      all.length,
+      all.some((s) => s.tokens != null),
+    ]
   })
-  return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))">${quota(true)}<div class="card pad"><h2>Relay activity</h2><small>All local runs · reported input and output tokens</small>${totals.map(([k, n, t, count]) => `<div class="quota"><div class="flex">${logo(k)}<h3 class="grow">${n}</h3>${t.toLocaleString()}</div><div class="meter"><div style="width:${(100 * t) / Math.max(1, ...totals.map((x) => x[2]))}%"></div></div><small>${count} steps</small></div>`).join('')}<p class="small gap">Providers count cached tokens differently. Missing usage is excluded. Desktop chats do not report token counts. Refresh for the latest provider limits.</p></div></div>`
+  return `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))">${quota(true)}<div class="card pad"><h2>Relay activity</h2><small>All local runs · reported tokens including cache where supplied</small>${totals.map(([k, n, t, count, measured]) => `<div class="quota"><div class="flex">${logo(k)}<h3 class="grow">${n}</h3>${measured ? t.toLocaleString() : '—'}</div><div class="meter"><div style="width:${(100 * t) / Math.max(1, ...totals.map((x) => x[2]))}%"></div></div><small>${count} steps</small></div>`).join('')}<p class="small gap">Providers count cached tokens differently. Missing usage is excluded. Desktop chats do not report token counts. Refresh for the latest provider limits.</p></div></div>`
 }
 function github() {
   let r = repo
@@ -390,11 +396,18 @@ async function action(a) {
       $('goal').focus()
       throw Error('Speak or type your task first')
     }
-    if (!cwd)
-      cwd = (await api('folder', { create: 'Project ' + Date.now() })).cwd
     pr = parseVoice(goal).pr || ''
-    if (!state.agents[team.lead.agent]?.ready)
-      throw Error('Connect your orchestrator in Harnesses.')
+    if (!state.agents[team.lead.agent]?.ready) {
+      await show('Harnesses')
+      throw Error(
+        'Connect your orchestrator or choose a ready harness in Workspace.',
+      )
+    }
+    if (!cwd) {
+      cwd = (await api('folder', { create: 'Project ' + Date.now() })).cwd
+      state = await api('state')
+      workspace()
+    }
     const r = await api('run', { cwd, goal, team, pr })
     state = await api('state')
     goal = ''
@@ -453,6 +466,7 @@ async function action(a) {
       const update = await api('scan')
       if (x === 'gh' ? update.gh : update.agents[x]?.ready) {
         state = update
+        if (!cwd && !state.agents[team.lead.agent]?.ready) initial()
         shell()
         if (!modal.open && ['Harnesses', 'GitHub'].includes(view)) await show()
         toast('Connected')
@@ -740,8 +754,11 @@ async function boot() {
         } else await show('Runs')
       }
       if (view === 'Usage' || view === 'Harnesses') await show()
-      if (view === 'Workspace' && document.querySelector('.right'))
+      if (view === 'Workspace' && document.querySelector('.right')) {
         document.querySelector('.right').innerHTML = quota() + agents()
+        if (!$('team').contains(document.activeElement))
+          $('team').innerHTML = teamCard()
+      }
     } catch (e) {
       toast(e.message)
     } finally {

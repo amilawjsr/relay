@@ -187,7 +187,9 @@ async function scan() {
       ready: !!cl?.loggedIn && !db.expired,
       plan: cl?.planTier,
       models: ['sonnet', 'opus', 'haiku'],
-      limits: db.clLimits || [],
+      limits: (db.clLimits || []).filter(
+        (w) => !w.reset || w.reset > Date.now(),
+      ),
     },
   }
   for (const [k, a] of Object.entries(agents)) a.installed = which(k)
@@ -260,7 +262,8 @@ const roles = [
   'Test',
   'Fix',
 ]
-let pending
+let pending,
+  recordings = 0
 async function ask(r, s, choice) {
   const ticket = randomUUID()
   r.choice = { ...choice, ticket }
@@ -734,6 +737,16 @@ async function execute(r) {
         }
       } catch (error) {
         if (
+          s.agent === 'claude' &&
+          /oauth|unauthenticated|authentication required|please log in/i.test(
+            error.message,
+          )
+        ) {
+          db.expired = true
+          info.agents.claude.ready = false
+          fs.rmSync(data + '/claude-connected', { force: true })
+        }
+        if (
           r.team &&
           r.status === 'Running' &&
           /quota|usage limit|rate.?limit|429\b|out of credits|insufficient credits|oauth|unauthenticated|authentication required|please log in/i.test(
@@ -856,6 +869,15 @@ async function execute(r) {
   }
 }
 async function api(route, b, raw) {
+  if (route === 'shutdown') {
+    check(
+      !active && !pairing && !gitBusy && !recordings,
+      'Finish active work before stopping Relay.',
+    )
+    server.close()
+    setTimeout(() => process.exit(0), 500)
+    return {}
+  }
   if (route === 'resolve') {
     check(
       active?.choice &&
@@ -884,6 +906,7 @@ async function api(route, b, raw) {
   }
   if (route === 'state' || route === 'scan') {
     if (route === 'scan' || !info.at) await refresh()
+    else if (Date.now() - info.at > 60000 && active) refresh().catch(() => {})
     return {
       ...info,
 
@@ -988,6 +1011,7 @@ async function api(route, b, raw) {
       'Recording too short',
     )
     fs.writeFileSync(wav, raw)
+    recordings++
     try {
       return {
         text: (
@@ -1011,6 +1035,7 @@ async function api(route, b, raw) {
         ).trim(),
       }
     } finally {
+      recordings--
       fs.unlinkSync(wav)
     }
   }

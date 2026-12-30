@@ -989,3 +989,7 @@ dialog .select img {
     font-size: 10px;
   }
 }
+#team .tag {
+  display: inline-flex;
+  vertical-align: middle;
+}

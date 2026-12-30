@@ -13,6 +13,24 @@ async function running() {
     return false
   }
 }
+if (process.argv.includes('--stop')) {
+  if (!(await running())) {
+    console.log('Relay is already stopped.')
+    process.exit(0)
+  }
+  const key = (
+    await (await fetch(address, { redirect: 'error' })).text()
+  ).match(/name="token" content="([a-f0-9-]+)"/)?.[1]
+  const response = await fetch(address + 'shutdown', {
+    method: 'POST',
+    redirect: 'error',
+    headers: { origin: new URL(address).origin, 'x-relay': key },
+    body: '{}',
+  })
+  if (!response.ok) throw Error((await response.json()).error)
+  console.log('Relay stopped.')
+  process.exit(0)
+}
 if (!(await running())) {
   await launch(process.execPath, ['server.mjs'], import.meta.dirname)
   for (let i = 0; i < 50 && !(await running()); i++) await wait(150)
