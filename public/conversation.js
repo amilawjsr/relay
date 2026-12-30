@@ -134,7 +134,7 @@ function usageMap(r) {
    )}<small>Reported tokens by harness. Percentages show provider quota remaining.</small></div>`
 }
 function bubble(text, who = 'You', when = '', agent = '', id = '') {
-  return `<article class="bubble ${agent ? '' : 'mine'}"><div class="flex">${agent ? logo(agent) : ''}<strong>${esc(who)}</strong><small>${esc(when)}</small></div><div class="words">${esc(text)}</div>${id}</article>`
+  return `<article class="bubble ${agent ? '' : 'mine'}"><div class="flex">${agent ? logo(agent) : ''}<strong>${esc(who)}</strong><small>${esc(when)}</small></div><div class="words">${agent ? formatResult(text) : esc(text)}</div>${id}</article>`
 }
 function updateChat(r, replace) {
   const thread = threadOf(r),
@@ -445,4 +445,36 @@ function applyPreset(kind) {
   team = base
   $('team').innerHTML = teamCard()
   toast('Setup loaded. Save or start to keep it.')
+}
+
+// Only link to an entry already offered by the local preview server.
+function formatResult(value, run) {
+  const str = String(value)
+  let html = '',
+    end = 0
+  const patterns =
+    /\[([^\]\n]{1,100})\]\((file:\/\/[^)\n]{1,2000})\)|\x60([^\x60\n]{1,250})\x60|\*\*([^*\n]{1,250})\*\*/g
+  for (const m of str.matchAll(patterns)) {
+    html += esc(str.slice(end, m.index))
+    end = m.index + m[0].length
+    if (m[1]) {
+      let file
+      try {
+        file = decodeURIComponent(new URL(m[2]).pathname).replace(
+          /^\/(?=[A-Za-z]:)/,
+          '',
+        )
+      } catch {}
+      const i =
+        run?.entries.findIndex(
+          (f) => run.cwd.replaceAll('\\', '/') + '/' + f === file,
+        ) ?? -1
+      html +=
+        i < 0
+          ? esc(m[0])
+          : btn('preview:' + i, esc(m[1]), 'play', 'small purple inline-open')
+    } else if (m[3]) html += '<code>' + esc(m[3]) + '</code>'
+    else html += '<strong>' + esc(m[4]) + '</strong>'
+  }
+  return html + esc(str.slice(end))
 }

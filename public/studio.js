@@ -250,7 +250,7 @@ function updateRun(r) {
           icon(r.status === 'Done' ? 'circle-check' : 'circle-alert') +
           (r.status === 'Done' ? 'Outcome' : esc(r.status)) +
           '</h2><pre>' +
-          esc(outcome || error) +
+          formatResult(outcome || error,r) +
           '</pre></div>'
       : '',
   )

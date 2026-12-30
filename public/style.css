@@ -1327,3 +1327,16 @@ dialog .select img {
   background: var(--green);
   border-radius: 50%;
 }
+.talk code {
+  color: #ddccff;
+  background: #b38af91a;
+  border-radius: 5px;
+  padding: 1px 4px;
+  white-space: pre-wrap;
+}
+.talk .inline-open {
+  display: inline-flex;
+  padding: 4px 8px;
+  font-family: Inter;
+  vertical-align: middle;
+}
