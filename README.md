@@ -4,18 +4,18 @@ Speak a goal, choose an orchestrator and give it a team of specialists. Relay ru
 
 ## Install once
 
-You need access to this private repository, Git and a signed-in GitHub CLI (`gh auth login`). Keep the cloned folder. The commands below install from the feature branch while the pull request is open.
+You need access to this private repository, Git and a signed-in GitHub CLI (`gh auth login`). Keep the cloned folder.
 
 **macOS** · In Terminal with Homebrew installed, run
 
 ```sh
-gh repo clone amilawjsr/relay "$HOME/Relay" -- --branch feat/voice-workspace && "$HOME/Relay/install.sh"
+gh repo clone amilawjsr/relay "$HOME/Relay" && "$HOME/Relay/install.sh"
 ```
 
 **Windows x64** · In PowerShell with WinGet available, run
 
 ```powershell
-gh repo clone amilawjsr/relay "$HOME\Relay" -- --branch feat/voice-workspace; if ($?) { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HOME\Relay\install.ps1" }
+gh repo clone amilawjsr/relay "$HOME\Relay"; if ($?) { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HOME\Relay\install.ps1" }
 ```
 
 The installer checks dependencies, downloads a checksum-verified Whisper Large v3 Turbo quantized model (574 MB), then opens [Relay](http://127.0.0.1:4783/). Windows also downloads a verified x64 whisper.cpp release. Allow time for downloads and any OS prompts. An existing Node installation should be version 22.12 or newer. macOS needs Xcode Command Line Tools for the optional desktop bridge.
