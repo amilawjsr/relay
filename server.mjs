@@ -1,3 +1,4 @@
+import { threadId, history, memory, measure, nextJob } from './conversation.mjs'
 import {
   defaults,
   requestedTeam,
@@ -34,6 +35,9 @@ const exists = fs.existsSync,
 const db = exists(file)
   ? JSON.parse(read(file))
   : { runs: [], expired: false, folders: [] }
+db.queue ??= []
+db.paused ??= {}
+let closing = false
 db.pins ??= {}
 db.teams ??= {}
 const save = () => {
@@ -43,6 +47,8 @@ const save = () => {
 for (const r of db.runs)
   if (r.status === 'Running') {
     delete r.choice
+    if (db.queue.some((x) => x.thread === threadId(r)))
+      db.paused[threadId(r)] = 'Interrupted on restart'
     r.status = 'Interrupted'
     for (const s of r.steps)
       if (['Running', 'Needs choice'].includes(s.status))
@@ -321,6 +327,7 @@ async function execute(r) {
     repair = false
   const approved = new Set()
   const finishTracking = track(r)
+  const past = memory(history(db.runs, r))
   try {
     let context = ''
     for (s of r.steps) {
@@ -379,6 +386,9 @@ async function execute(r) {
           s.persona +
           '. The overall goal is context. Do not carry out other roles. ' +
           prompt
+      if (past) prompt += past
+      if (!orchestrating && r.guidance?.length)
+        prompt += '\nUser refinements: ' + JSON.stringify(r.guidance)
       if (s.role === 'Product research' && s.agent === 'codex')
         prompt =
           'Use web search for current product facts and link primary sources. ' +
@@ -703,16 +713,9 @@ async function execute(r) {
                   ]
                 }
               }
-              if (j.usage)
-                s.tokens =
-                  (j.usage.input_tokens ?? j.usage.inputTokens ?? 0) +
-                  (j.usage.output_tokens ?? j.usage.outputTokens ?? 0) +
-                  (j.usage.cache_creation_input_tokens ??
-                    j.usage.cacheWriteTokens ??
-                    0) +
-                  (j.usage.cache_read_input_tokens ??
-                    j.usage.cacheReadTokens ??
-                    0)
+              if (j.usage) Object.assign(s, measure(j.usage))
+              else if (j.message?.usage && !s.usage)
+                Object.assign(s, measure(j.message.usage))
             }
             p.stdout.setEncoding('utf8').on('data', (x) => {
               buf += x
@@ -863,17 +866,136 @@ async function execute(r) {
   } finally {
     finishTracking()
     active = null
+    if (r.status !== 'Done' && db.queue.some((x) => x.thread === threadId(r)))
+      db.paused[threadId(r)] = 'Previous turn ' + r.status.toLowerCase()
     r.end = Date.now()
     save()
     refresh()
   }
 }
+function begin(b) {
+  const cwd = b.cwd
+  check(
+    db.folders.includes(cwd) && fs.realpathSync(cwd) === cwd,
+    'Project folder unavailable',
+  )
+  check(
+    b.goal.trim() && b.goal.length <= 24000,
+    'Enter a goal of up to 24,000 characters',
+  )
+  if (b.pr) check(/^[1-9]\d*$/.test(b.pr), 'Invalid pull request number')
+  const base = validate(
+    b.team || db.teams[cwd] || defaults(info.agents),
+    info.agents,
+    true,
+  )
+  const team = requestedTeam(base, b.goal, info.agents)
+  const id = randomUUID()
+  const r = {
+    id,
+    thread: b.thread || id,
+    cwd,
+    baseTeam: structuredClone(base),
+    steps: [lead({ team })],
+    team,
+    events: [],
+    files: [],
+    goal: b.goal,
+    pr: b.pr,
+    start: Date.now(),
+    status: 'Running',
+  }
+  if (!b.thread) db.teams[cwd] = structuredClone(base)
+  else db.queue.splice(db.queue.indexOf(b), 1)
+  db.runs.unshift(r)
+  save()
+  execute(r)
+  return { id }
+}
+function dispatch() {
+  if (closing || active || gitBusy || pairing || !info.at) return
+  const job = nextJob(db, Date.now())
+  if (!job) return
+  if (Date.now() - info.at > 60000) {
+    refresh().catch(() => {})
+    return
+  }
+  try {
+    begin(job)
+  } catch (e) {
+    db.paused[job.thread] = e.message
+    save()
+  }
+}
+setInterval(dispatch, 750).unref()
+function queueState() {
+  return db.queue.map(({ team, ...q }) => ({
+    ...q,
+    paused: db.paused[q.thread],
+  }))
+}
+function enqueue(b) {
+  const r = db.runs.find((x) => x.id === b.id)
+  check(r, 'Choose an existing conversation')
+  const thread = threadId(r)
+  const text = b.text?.trim()
+  check(
+    text && text.length <= 24000 && db.queue.length < 100,
+    'Enter up to 24,000 characters. Queue holds 100 turns.',
+  )
+  const at = b.at ?? Date.now()
+  check(
+    Number.isSafeInteger(at) && at > 0 && at <= 8640000000000000,
+    'Invalid schedule',
+  )
+  const team = structuredClone(
+    r.baseTeam || r.team || db.teams[r.cwd] || defaults(info.agents),
+  )
+  const job = {
+    id: randomUUID(),
+    thread,
+    cwd: r.cwd,
+    team,
+    goal: text,
+    pr: b.pr || r.pr,
+    at,
+    created: Date.now(),
+  }
+  check(!job.pr || /^[1-9]\d*$/.test(job.pr), 'Invalid PR number')
+  db.queue.push(job)
+  save()
+  dispatch()
+  return { id: job.id, thread }
+}
+function manage(b) {
+  const i = db.queue.findIndex((q) => q.id === b.id)
+  check(i >= 0, 'Queue item already started or removed')
+  const q = db.queue[i]
+  if (b.op === 'cancel') {
+    db.queue.splice(i, 1)
+    if (!db.queue.some((j) => j.thread === q.thread)) delete db.paused[q.thread]
+  } else if (b.op === 'pause') db.paused[q.thread] = 'Paused by you'
+  else if (b.op === 'resume') delete db.paused[q.thread]
+  else if (b.op === 'first') {
+    db.queue.splice(i, 1)
+    q.at = Date.now()
+    db.queue.unshift(q)
+  } else throw Error('Unknown queue operation')
+  save()
+  dispatch()
+  return {}
+}
 async function api(route, b, raw) {
+  check(!closing, 'Server restarting')
+  if (route === 'enqueue') return enqueue(b)
+  if (route === 'queue') return manage(b)
+  if (route === 'instance') return { root: fs.realpathSync(root) }
   if (route === 'shutdown') {
     check(
       !active && !pairing && !gitBusy && !recordings,
       'Finish active work before stopping Relay.',
     )
+    closing = true
     server.close()
     setTimeout(() => process.exit(0), 500)
     return {}
@@ -892,7 +1014,11 @@ async function api(route, b, raw) {
     return {}
   }
   if (route === 'pulse')
-    return { id: db.runs[0]?.id, status: db.runs[0]?.status }
+    return {
+      id: db.runs[0]?.id,
+      status: db.runs[0]?.status,
+      queued: db.queue.length,
+    }
   if (route === 'terminal') {
     if (win) await launch('cmd.exe', ['/k', 'node relay.mjs'], root)
     else if (mac) await cmd('open', [root + '/Relay Terminal.command'])
@@ -910,14 +1036,27 @@ async function api(route, b, raw) {
     return {
       ...info,
 
+      queue: queueState(),
       folders: db.folders,
       modes,
       defaults: defaults(info.agents),
       teams: db.teams,
       runs: db.runs.map(
-        ({ steps, events, guidance, files, team, outcome, ...r }) => ({
+        ({
+          steps,
+          events,
+          guidance,
+          messages,
+          baseTeam,
+          files,
+          team,
+          outcome,
+          ...r
+        }) => ({
           ...r,
-          steps: steps.map(({ output, prompt, partial, ...s }) => s),
+          steps: steps.map(
+            ({ output, prompt, partial, note, activity, ...s }) => s,
+          ),
         }),
       ),
       roles,
@@ -926,7 +1065,12 @@ async function api(route, b, raw) {
   if (route === 'detail') {
     const r = db.runs.find((r) => r.id === b.id)
     check(r, 'Run unavailable')
-    return { ...r, entries: entries(r) }
+    return {
+      ...r,
+      thread: threadId(r),
+      entries: entries(r),
+      history: history(db.runs, r),
+    }
   }
   if (['preview', 'reveal', 'inspect', 'guide'].includes(route)) {
     const r = db.runs.find((x) => x.id === b.id)
@@ -944,6 +1088,12 @@ async function api(route, b, raw) {
       )
       r.guidance ??= []
       r.guidance.push(b.text)
+      r.messages ??= []
+      r.messages.push({
+        time: Date.now(),
+        text: b.text,
+        step: r.steps.length - 1,
+      })
       log(r, r.steps.at(-1), 'user', b.text)
       save()
       return {}
@@ -1147,33 +1297,11 @@ async function api(route, b, raw) {
     return db.teams[cwd]
   }
   if (route === 'run') {
-    check(!active && !gitBusy && !pairing, 'Another task is running')
-    check(b.goal.trim() && b.goal.length <= 24000)
-    if (b.pr) check(/^[1-9]\d*$/.test(b.pr), 'Invalid pull request number')
-    const team = validate(
-      b.team || db.teams[cwd] || defaults(info.agents),
-      info.agents,
-      true,
+    check(
+      !active && !gitBusy && !pairing,
+      'Another task is running. Queue a follow-up in its conversation.',
     )
-    const selected = requestedTeam(team, b.goal, info.agents)
-    const steps = [lead({ team: selected })]
-    const r = {
-      id: randomUUID(),
-      cwd,
-      steps,
-      team: selected,
-      events: [],
-      files: [],
-      goal: b.goal,
-      pr: b.pr,
-      start: Date.now(),
-      status: 'Running',
-    }
-    db.teams[cwd] = structuredClone(team)
-    db.runs.unshift(r)
-    save()
-    execute(r)
-    return { id: r.id }
+    return begin(b)
   }
   if (route === 'git') {
     const repo = await git('rev-parse', '--show-toplevel')
