@@ -4,18 +4,18 @@ Speak a goal, choose an orchestrator and give it a team of specialists. Relay ru
 
 ## Install once
 
-You need access to this private repository, Git and a signed-in GitHub CLI (`gh auth login`). Keep the cloned folder.
+Choose a folder where you want to keep Relay, then run the command for your system. No GitHub account is needed to install. Sign in to your coding tools separately and connect GitHub only if you want to publish projects.
 
-**macOS** · In Terminal with Homebrew installed, run
+**macOS** · In Terminal with Git and Homebrew installed, run
 
 ```sh
-gh repo clone amilawjsr/relay "$HOME/Relay" && "$HOME/Relay/install.sh"
+git clone https://github.com/amilawjsr/relay && ./relay/install.sh
 ```
 
-**Windows x64** · In PowerShell with WinGet available, run
+**Windows x64** · In PowerShell with Git and WinGet available, run
 
 ```powershell
-gh repo clone amilawjsr/relay "$HOME\Relay"; if ($?) { powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HOME\Relay\install.ps1" }
+git clone https://github.com/amilawjsr/relay; if ($?) { powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\relay\install.ps1" }
 ```
 
 The installer checks dependencies, downloads a checksum-verified Whisper Large v3 Turbo quantized model (574 MB), then opens [Relay](http://127.0.0.1:4783/). Windows also downloads a verified x64 whisper.cpp release. Allow time for downloads and any OS prompts. An existing Node installation should be version 22.12 or newer. macOS needs Xcode Command Line Tools for the optional desktop bridge.
