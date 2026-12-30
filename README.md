@@ -54,3 +54,7 @@ Local history, task text, outputs, tracked filenames, project paths, team config
 ## Development
 
 Run `node --test` from the checkout. Integration tests use isolated simulated providers, no paid accounts. Set `RELAY_PORT` and `RELAY_DATA` to isolate a development instance. Set `RELAY_NO_DESKTOP=1` to skip desktop discovery. See [third-party notices](Notices.txt).
+
+## License
+
+Relay is released under the [MIT License](LICENSE). See [third-party notices](Notices.txt) for bundled assets.
