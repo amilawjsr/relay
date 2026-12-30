@@ -1,0 +1,12 @@
+.DS_Store
+*.app/
+*.bin
+*.wav
+*.log
+.env*
+node_modules/
+*.request
+*.result
+state*.json
+coverage/
+work/
