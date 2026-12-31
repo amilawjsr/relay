@@ -2,6 +2,15 @@ import { browse, launch } from './platform.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 const address =
   'http://127.0.0.1:' + Number(process.env.RELAY_PORT || 4783) + '/'
+if (process.argv[2] === 'update') {
+  try {
+    await (await import('./update.mjs')).update(address)
+  } catch (e) {
+    console.error('Update stopped. ' + e.message)
+    process.exit(1)
+  }
+  process.exit(0)
+}
 async function running() {
   try {
     const page = await fetch(address, {

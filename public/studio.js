@@ -199,32 +199,11 @@ function cleanScreen() {
 function runView(r) {
   viewedRun = r.id
   feed = true
-  return (
-    '<section class="card pad"><div class="between wrap"><div class="flex grow"><span id="rstatus">' +
-    status(r.status) +
-    '</span><span class="cut muted">' +
-    esc(name(r.cwd)) +
-    '</span><small id="elapsed"></small></div><div class="flex" id="actions"></div></div><h2 class="goal">' +
-    esc(r.goal) +
-    '</h2></section>' +
-    '<div id="choice" role="alert"></div><div id="outcome"></div>' +
-    '<div class="monitor"><div class="stack"><section class="card"><div class="between section"><h2 class="flex">' +
-    icon('terminal') +
-    'Live console</h2><div class="flex">' +
-    btn('follow', 'Following', '', 'plain small purple') +
-    btn('expandlog', '', 'panel-left', 'plain', 'Expand console') +
-    '</div></div><div id="console" tabindex="0" aria-label="Harness activity"></div><div id="steer" class="flex pad"><input class="grow" id="guidance" placeholder="Guide the next decision…" maxlength="3000">' +
-    btn('guide', '', 'send', 'primary', 'Send guidance') +
-    '</div></section>' +
-    '<section class="card"><div class="section between"><h2 class="flex">' +
-    icon('monitor') +
-    'Browser & output</h2>' +
-    btn('share', 'Watch window', 'app-window', 'plain purple small') +
-    '</div><div class="pad"><div id="browserEvents"></div><div id="sources" class="flex wrap"></div><div id="viewer"></div><small class="block gap">Watch a tab, window or display on this device. Video stays in your browser. Only trusted local apps should be opened.</small></div></section></div>' +
-    '<div class="stack"><section class="card"><div class="section"><h2>Decisions & handoffs</h2></div><div id="timeline"></div></section><section class="card"><div class="section between"><h2>Project files</h2>' +
-    btn('changes', 'Git diff', 'git-branch', 'plain small purple') +
-    '</div><div id="artifacts"></div></section></div></div>'
-  )
+  return `<section class="runhead"><div class="between wrap turnhead"><div class="grow">
+  <div class="flex"><span id="rstatus"></span><small id="elapsed"></small></div><h1 class="cut" title="${esc(r.goal)}">${esc(r.goal)}</h1></div>
+  <div class="flex"><div class="flex" id="actions"></div>${btn('focusdesk', '', 'panel-left', 'small', 'Toggle focus view')}</div></div>
+  <div id="routeRail"></div><div id="nowline"></div></section>
+  <div id="choice" role="alert"></div>${chatView(r)}`
 }
 const timeOf = (t) => new Date(t).toLocaleTimeString([], { hour12: false })
 function updateRun(r) {
@@ -248,8 +227,8 @@ function updateRun(r) {
 
   replace(
     'elapsed',
-    Math.round(((r.end || Date.now()) - r.start) / 1000) +
-      's · ' +
+    duration((r.end || Date.now()) - r.start) +
+      ' · ' +
       (r.steps.some((s) => s.tokens != null)
         ? r.steps.reduce((a, x) => a + (x.tokens || 0), 0).toLocaleString() +
           ' reported tokens'
@@ -264,20 +243,23 @@ function updateRun(r) {
         ? btn('stop', 'Stop', 'square', 'red')
         : btn('reuse', 'Reuse goal', 'rotate-ccw', 'small')),
   )
-  $('steer').classList.toggle('hidden', !running || !r.team)
-  const outcome = r.outcome || (!running && r.steps.at(-1)?.output) || ''
+
+  const outcome =
+    r.outcome || (r.status === 'Done' && r.steps.at(-1)?.output) || ''
   const error = r.steps.findLast((s) => s.error)?.error
   replace(
     'outcome',
     outcome || (!running && error)
       ? '<div class="card pad result"><h2 class="flex">' +
-          icon('circle-check') +
-          'Outcome</h2><pre>' +
-          esc(outcome || error) +
+          icon(r.status === 'Done' ? 'circle-check' : 'circle-alert') +
+          (r.status === 'Done' ? 'Outcome' : esc(r.status)) +
+          '</h2><pre>' +
+          formatResult(outcome || error, r) +
           '</pre></div>'
       : '',
   )
   $('outcome').classList.toggle('hidden', !$('outcome').innerHTML)
+  updateChat(r, replace)
   const logs =
     r.events ||
     r.steps.map((s, i) => ({
@@ -530,17 +512,11 @@ async function studioAction(k, x) {
     return updateRun(cur)
   }
   if (k === 'expandlog') return $('console').requestFullscreen()
-  if (k === 'guide') {
-    const text = $('guidance').value.trim()
-    if (!text) return
-    await api('guide', { id: cur.id, text })
-    $('guidance').value = ''
-    toast('Sent to the orchestrator for its next decision')
-    return
-  }
   if (k === 'preview') {
     const r = cur
     const url = await api('preview', { id: r.id, file: r.entries[Number(x)] })
+    if (cur?.id !== r.id) return
+    panel('output')
     return renderFrame(url)
   }
   if (k === 'local')
@@ -580,9 +556,11 @@ async function studioAction(k, x) {
     return
   }
   if (k === 'inspect' || k === 'reveal') {
-    const file = decodeURIComponent(x),
-      text = await api(k, { id: cur.id, file })
-    if (k === 'inspect') dialog(esc(file), '<pre>' + esc(text) + '</pre>')
+    if (k === 'inspect') {
+      const file = decodeURIComponent(x)
+      return readArtifact(file, cur.files?.find((f) => f.file === file)?.time)
+    }
+    await api(k, { id: cur.id, file: decodeURIComponent(x) })
     return
   }
 }

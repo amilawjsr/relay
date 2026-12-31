@@ -20,7 +20,32 @@ git clone https://github.com/amilawjsr/relay; if ($?) { powershell.exe -NoProfil
 
 The installer checks dependencies, downloads a checksum-verified Whisper Large v3 Turbo quantized model (574 MB), then opens [Relay](http://127.0.0.1:4783/). Windows also downloads a verified x64 whisper.cpp release. Allow time for downloads and any OS prompts. An existing Node installation should be version 22.12 or newer. macOS needs Xcode Command Line Tools for the optional desktop bridge.
 
-**Reopen** with Relay in your user Applications folder on Mac or the Start menu on Windows. On Mac, `~/.local/bin/relay` also works. From the checkout, `node launch.mjs` starts the portal, `node relay.mjs` opens the interactive terminal, and `node server.mjs` runs the server in the foreground. Use `node launch.mjs --stop` to stop the background server after all runs finish. To update, stop Relay, run `git pull --ff-only` in the checkout and rerun the installer. No npm install is required.
+**Reopen** with Relay in your user Applications folder on Mac or the Start menu on Windows. On Mac, `~/.local/bin/relay` also works. From the checkout, `node launch.mjs` starts the portal, `node relay.mjs` opens the interactive terminal, and `node server.mjs` runs the server in the foreground. Use `node launch.mjs --stop` to stop the background server after all runs finish. No npm install is required.
+
+## Update Relay
+
+On macOS, run `relay update` or `~/.local/bin/relay update` if that directory is missing from PATH. In Windows PowerShell, run `.\relay.cmd update` in the checkout. Both platforms can use `node launch.mjs update` there.
+
+**Upgrading an older installation for the first time?** Finish any active work, then run the following from the original Relay checkout on a clean main branch.
+
+```sh
+git pull --ff-only && node launch.mjs update
+```
+
+In Windows PowerShell 5 use `git pull --ff-only; if ($?) { node launch.mjs update }`. The updater checks the official origin and refuses dirty or diverged checkouts. It fetches main, checks for active operations, fast-forwards and starts the local server. Reload the browser tab. Project files, history, queued turns and the transcription model live outside the checkout. If the macOS bridge changes, you may need to grant Accessibility again.
+
+## Work in a conversation
+
+Start with a quick setup (Solo, Build & review, or Research) or customize your own personas. Quick setups replace the draft team. Save or start a task to keep the setup.
+
+- **Next turn** sends a follow-up immediately when free, or queues it behind ready work. Press Enter to send and Shift + Enter for a new line. Dictation works here too. End with “Relay, run task” to send using the selected timing.
+- **Guide this run** adds instructions at the next orchestration decision. It does not interrupt a tool already executing.
+- **Schedule** uses local time. Keep the server running and the computer awake for timely execution. Pending work survives restarts. Overdue work starts when available.
+- **Queue** shows pending turns. Move a turn to the front to clear its schedule, cancel it, or pause and resume the conversation. Only one run executes at once. Stopped, blocked, failed or interrupted runs pause their pending follow-ups for review.
+- **Flow** shows the handoffs, elapsed time and provider-reported usage. Select a step to see its assignment and response. Cache subsets are shown separately without adding them to input twice. Missing metrics are unknown.
+- **Output** keeps project previews and intermediate files beside the conversation. Open a file to see its current contents. CSV, TSV and JSON files show a sample of up to 100 rows and 12 columns, with bars scaled by column. File inspection is limited to 1 MB. **Log** shows tool events and messages.
+
+Follow-ups reuse the conversation’s original team configuration. Relay passes recent goals, guidance and outcomes from the same project and conversation to the selected harnesses. Context is bounded to eight previous turns and 16,000 characters. The full local run history remains available under Runs. Use a new task for independent work. The interactive terminal also supports `/next TEXT` and `/queue`.
 
 ## Give Relay a goal
 

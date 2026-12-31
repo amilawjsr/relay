@@ -156,7 +156,7 @@ async function select(id) {
   await follow()
 }
 const help =
-  'Type a goal to start. Use /guide TEXT during a run.\n/project PATH   /team   /harnesses   /lead H [MODEL]   /assign PERSONA H [MODEL]\n/runs   /watch NUMBER   /view   /preview NUMBER   /switch NUMBER   /stop   /quit\nH is a harness number from /harnesses. Use /team for persona numbers.'
+  'Type a goal to start. Use /guide TEXT during a run. /next TEXT queues a follow-up. /queue lists pending turns.\n/project PATH   /team   /harnesses   /lead H [MODEL]   /assign PERSONA H [MODEL]\n/runs   /watch NUMBER   /view   /preview NUMBER   /switch NUMBER   /stop   /quit\nH is a harness number from /harnesses. Use /team for persona numbers.'
 async function command(raw) {
   const input = raw.trim()
   if (!input) return
@@ -219,6 +219,26 @@ async function command(raw) {
   }
   if (cmd === '/view')
     return browse(origin + (selected ? '#run=' + selected : ''))
+  if (cmd === '/queue') {
+    await refresh()
+    return say(
+      state.queue
+        .map(
+          (q) =>
+            new Date(q.at).toLocaleString() +
+            ' ' +
+            (q.paused || 'Queued') +
+            ' · ' +
+            q.goal,
+        )
+        .join('\n') || 'Queue is empty.',
+    )
+  }
+  if (cmd === '/next') {
+    if (!selected) throw Error('Select a conversation with /watch first.')
+    await api('enqueue', { id: selected, text: arg })
+    return say('Follow-up accepted. See /queue or /runs.')
+  }
   if (cmd === '/guide' || cmd === '/stop') {
     await api(cmd.slice(1), { id: selected, text: arg })
     return say('Requested ' + cmd)

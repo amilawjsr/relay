@@ -95,15 +95,18 @@ const nav = [
 function shell() {
   $('side').innerHTML =
     `<div class="brand"><img src="mark.svg">Relay</div>${nav.map(([k, i]) => btn('view:' + k, '<span>' + k + '</span>', i, 'nav ' + (k === view ? 'active' : ''), k)).join('')}
- <div class="label">Recent runs</div><div class="recent">${
+ <div class="label">Conversations</div><div class="recent">${
    state.runs
+     .filter(
+       (r, i, all) => all.findIndex((x) => threadOf(x) === threadOf(r)) === i,
+     )
      .slice(0, 7)
      .map((r) =>
        btn(
          'run:' + r.id,
          '<span class="cut">' + esc(r.goal) + '</span>',
          'circle-dot',
-         'nav small',
+         'nav small' + (cur && threadOf(cur) === threadOf(r) ? ' current' : ''),
          r.goal,
        ),
      )
@@ -111,7 +114,7 @@ function shell() {
  }</div>
  <div class="bottom">${btn('terminal', '<span>Terminal</span>', 'terminal', 'nav', 'Open Relay Terminal')}<div class="local flex">${dot('green')}<div><h3>Local server</h3><small>Connected</small></div></div></div>`
   $('top').innerHTML =
-    `<img class="mobile" src="mark.svg" width="26"><span class="desk">Relay</span><span class="desk">${icon('chevron-right')}</span><strong>${view}</strong><div class="grow"></div>${state.runs[0]?.status === 'Running' && view !== 'Runs' ? btn('run:' + state.runs[0].id, state.runs[0].choice ? 'Choose harness' : 'Live run', 'activity', 'small purple') : ''}<button class="plain small" data-a="view:Harnesses">${dot('green')}${Object.values(state.agents).filter((a) => a.ready).length} harnesses ready</button><div style="height:21px;border-right:1px solid var(--line)"></div><button class="plain" data-a="view:GitHub">${icon('github')}<span class="desk">${esc(state.gh || 'Connect')}</span></button><div class="avatar">${esc((state.gh || 'Me').slice(0, 2).toUpperCase())}</div>`
+    `<img class="mobile" src="mark.svg" width="26"><span class="desk">Relay</span>${state.queue?.length ? btn('view:Runs', state.queue.length + ' queued', 'clock-3', 'small purple') : ''}<span class="desk">${icon('chevron-right')}</span><strong>${view}</strong><div class="grow"></div>${state.runs[0]?.status === 'Running' && view !== 'Runs' ? btn('run:' + state.runs[0].id, state.runs[0].choice ? 'Choose harness' : 'Live run', 'activity', 'small purple') : ''}<button class="plain small" data-a="view:Harnesses">${dot('green')}${Object.values(state.agents).filter((a) => a.ready).length} harnesses ready</button><div style="height:21px;border-right:1px solid var(--line)"></div><button class="plain" data-a="view:GitHub">${icon('github')}<span class="desk">${esc(state.gh || 'Connect')}</span></button><div class="avatar">${esc((state.gh || 'Me').slice(0, 2).toUpperCase())}</div>`
 }
 function quota(full = false) {
   return `<div class="card pad"><div class="between"><h2 class="flex">${icon('activity')}Usage & limits</h2>${btn('scan', '', 'refresh-cw', 'plain tiny', 'Refresh limits')}</div><small>Remaining quota · ${esc(new Date(state.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</small>
@@ -170,10 +173,10 @@ const folder = () =>
     cwd || 'New project',
   )
 function workspace() {
-  page.innerHTML = `<div class="grid"><div class="stack"><div class="between"><h1>New task</h1>${btn('reset', 'Reset', 'rotate-ccw', 'plain small tiny')}</div>
- <div class="card hero"><div class="voice"><canvas id="wave"></canvas>${btn('mic', '', 'mic', '', 'Start or stop recording').replace('<button', '<button id="mic"')}<div id="voiceLabel">Click to speak</div><small>${state.voice ? 'Whisper Large v3 Turbo · On device' : 'Local transcription unavailable'}</small></div>
+  page.innerHTML = `<div class="grid"><div class="stack"><div class="between"><div class="intro"><small>WORKSPACE</small><h1>What shall we build?</h1></div>${btn('reset', 'Reset', 'rotate-ccw', 'plain small tiny')}</div>
+ <div class="card hero"><div class="voice"><canvas id="wave"></canvas>${btn('mic', '', 'mic', '', 'Start or stop recording').replace('<button', '<button id="mic"')}<div id="voiceLabel">Speak your goal</div><small>${state.voice ? 'Whisper Large v3 Turbo · On device' : 'Local transcription unavailable'}</small></div>
  <div class="compose"><textarea id="goal" placeholder="Describe the outcome you want. Your orchestrator will choose the personas…" maxlength="24000">${esc(goal)}</textarea><div class="between">${folder()}${btn('start', 'Start run', 'play', 'primary')}</div><div class="flex small gap"><label class="flex grow"><input id="handsfree" type="checkbox" ${localStorage.handsfree === 'yes' ? 'checked' : ''}>Stop after 4 seconds of silence</label>${btn('voicehelp', 'Voice commands', 'audio-lines', 'plain tiny purple')}</div></div></div>
- <div id="team" class="card">${teamCard()}</div>
+ <div class="between wrap"><h2>Quick setup</h2><div class="flex wrap">${btn('preset:solo', 'Solo', 'zap', 'small')}${btn('preset:build', 'Build & review', 'workflow', 'small')}${btn('preset:research', 'Research', 'layers', 'small')}</div></div><div id="team" class="card">${teamCard()}</div>
  ${state.runs.length ? runList(state.runs.slice(0, 3)) : ''}</div>
  <div class="stack right">${quota()}${agents()}</div></div>`
   wave()
@@ -190,6 +193,15 @@ function wave() {
   c.scale(d, d)
   c.lineCap = 'round'
   c.lineWidth = 2.4
+  const spectrum = c.createLinearGradient(0, 0, w, 0)
+  for (const [i, col] of [
+    '#62e3cf',
+    '#8960fc',
+    '#ddb9ff',
+    '#9666ff',
+    '#68c8fc',
+  ].entries())
+    spectrum.addColorStop(i / 4, col)
   const live = record?.analyser,
     arr = new Uint8Array(128)
   if (live) live.getByteFrequencyData(arr)
@@ -207,7 +219,8 @@ function wave() {
               18 * Math.exp(-((t - 0.47) ** 2) / 0.01) +
               8 * Math.exp(-((t - 0.7) ** 2) / 0.012)) *
             (0.72 + 0.28 * Math.sin(i * 5.4 + sign))
-      c.strokeStyle = 'rgba(167,125,255,' + (0.93 - t * 0.78) + ')'
+      c.strokeStyle = spectrum
+      c.globalAlpha = 0.98 - t * 0.63
       c.beginPath()
       c.moveTo(x, 64 - y)
       c.lineTo(x, 64 + y)
@@ -257,6 +270,7 @@ function github() {
 async function show(v = view, id) {
   if (record || transcribing)
     throw Error('Finish recording and transcription first')
+  if (!id) document.body.classList.remove('focused')
   cleanScreen()
   cur = null
   history.replaceState(null, '', id ? '#run=' + id : location.pathname)
@@ -277,12 +291,19 @@ async function show(v = view, id) {
       '<p class="muted">Grok Build uses its agent login. For ChatGPT and Grok Bot, enable Relay Bridge in macOS Accessibility. Open a dedicated private conversation in each app, leave its composer empty, then pair it here. Keep that chat selected during runs. Desktop agents receive your goal and prior results. They return text and proposed code. Use a CLI agent for local file changes. After signing in, click Rescan.</p>'
   if (v === 'Runs') {
     if (id) {
-      cur = await api('detail', { id })
+      const detail = await api('detail', { id })
       if (ver !== version) return
+      cur = detail
+      shell()
       body = runView(cur)
     } else {
       cur = null
-      body = runList(state.runs)
+      body =
+        (state.queue.length
+          ? '<section class="card"><div class="section"><h2>Queue</h2></div>' +
+            queueMarkup(state.queue) +
+            '</section>'
+          : '') + runList(state.runs)
     }
   }
   if (v === 'GitHub') {
@@ -290,7 +311,9 @@ async function show(v = view, id) {
     body = github()
   }
   if (ver !== version) return
-  page.innerHTML = `<div class="stack"><div class="between"><h1>${id ? 'Run monitor' : v}</h1>${id ? btn('view:Runs', 'All runs', 'chevron-left') : btn('view:Workspace', 'New task', 'plus', 'primary')}</div>${body}</div>`
+  page.innerHTML = id
+    ? '<div class="stack runpage">' + body + '</div>'
+    : `<div class="stack"><div class="between"><h1>${v}</h1>${btn('view:Workspace', 'New task', 'plus', 'primary')}</div>${body}</div>`
   if (id) updateRun(cur)
 }
 async function choose(b) {
@@ -314,6 +337,63 @@ function initial() {
 async function action(a) {
   const [k, x] = a.split(':'),
     i = Number(x)
+  if (k === 'focusdesk') {
+    document.body.classList.toggle('focused')
+    window.dispatchEvent(new Event('resize'))
+    return
+  }
+  if (k === 'files') {
+    panel('output')
+    $('artifacts').scrollIntoView({ block: 'nearest' })
+    return
+  }
+  if (k === 'panel') {
+    panel(x)
+    document.querySelector('.inscroll').scrollTop = 0
+    return
+  }
+  if (k === 'sendturn') return sendTurn()
+  if (k === 'step') {
+    panel('flow')
+    const el = $('timeline').querySelector('[data-idx="' + i + '"]')
+    if (el) {
+      el.open = true
+      el.scrollIntoView({ block: 'nearest' })
+    }
+    return
+  }
+  if (k === 'closefile') {
+    inspected = null
+    $('fileview').innerHTML = ''
+    return
+  }
+  if (['resume', 'hold', 'canceljob', 'first'].includes(k)) {
+    await api('queue', {
+      id: x,
+      op: {
+        resume: 'resume',
+        hold: 'pause',
+        canceljob: 'cancel',
+        first: 'first',
+      }[k],
+    })
+    state = await api('state')
+    if (cur) {
+      const head = state.runs[0]
+      if (
+        head?.status === 'Running' &&
+        head.id !== cur.id &&
+        threadOf(head) === threadOf(cur) &&
+        !record &&
+        !transcribing &&
+        !$('guidance').value
+      )
+        return show('Runs', head.id)
+      updateRun(cur)
+    } else await show('Runs')
+    return
+  }
+  if (k === 'preset') return applyPreset(x)
   if (k === 'resolve') {
     if (!cur?.choice || cur.choice.ticket !== x) return
     await api('resolve', {
@@ -321,6 +401,11 @@ async function action(a) {
       ticket: x,
       agent: cur.choice.options[Number(a.split(':')[2])].agent,
     })
+    return
+  }
+  if (k === 'jumpLatest') {
+    pinned = true
+    $('messages').scrollTop = $('messages').scrollHeight
     return
   }
   if (k === 'voicehelp')
@@ -336,7 +421,6 @@ async function action(a) {
       'saveteam',
       'follow',
       'expandlog',
-      'guide',
       'preview',
       'local',
       'loadlocal',
@@ -444,7 +528,8 @@ async function action(a) {
   if (k === 'stop') {
     await api('stop', { id: cur.id })
     state = await api('state')
-    return show(view, cur.id)
+    cur = await api('detail', { id: cur.id })
+    return updateRun(cur)
   }
   if (k === 'changes') {
     cwd = cur.cwd
@@ -551,10 +636,12 @@ document.addEventListener('click', async (e) => {
   }
 })
 document.oninput = (e) => {
+  if (e.target.id === 'guidance') drafts.set(threadOf(cur), e.target.value)
   if (e.target.id === 'goal') goal = e.target.value
   if (e.target.id === 'prNumber') pr = e.target.value
 }
 document.onchange = (e) => {
+  if (e.target.id === 'delivery') return timing()
   if (e.target.id === 'handsfree') {
     localStorage.handsfree = e.target.checked ? 'yes' : 'no'
     return
@@ -562,8 +649,15 @@ document.onchange = (e) => {
   teamChange(e.target)
 }
 document.addEventListener('keydown', (e) => {
-  if (e.target.id === 'guidance' && e.key === 'Enter')
-    $('steer').querySelector('button').click()
+  if (
+    e.target.id === 'guidance' &&
+    e.key === 'Enter' &&
+    !e.shiftKey &&
+    !e.isComposing
+  ) {
+    e.preventDefault()
+    if (!e.repeat) document.querySelector('[data-a=sendturn]').click()
+  }
 })
 
 function wav(samples) {
@@ -621,7 +715,11 @@ async function microphone() {
       record.silence = setInterval(() => {
         analyser.getByteTimeDomainData(samples)
         if (samples.some((n) => Math.abs(n - 128) > 4)) heard = Date.now()
-        if ($('handsfree').checked && heard && Date.now() - heard > 4000)
+        if (
+          ($('handsfree')?.checked ?? localStorage.handsfree === 'yes') &&
+          heard &&
+          Date.now() - heard > 4000
+        )
           b.click()
       }, 100)
       record.timer = setInterval(() => {
@@ -676,21 +774,23 @@ async function microphone() {
       throw Error('No audio detected. Check the microphone input.')
     const r = await api('voice', wav(pcm))
     if (!r.text) throw Error('No speech recognized. Try again.')
-    const route = parseVoice((goal + ' ' + r.text).trim())
-    goal = route.goal
+    const field = $('guidance') || $('goal')
+    const route = parseVoice((field.value + ' ' + r.text).trim())
+    if (cur) drafts.set(threadOf(cur), route.goal)
+    else goal = route.goal
     if (route.uncertain) toast('Check the transcript before starting.')
     launch = route.run
-    $('goal').value = goal
-    $('goal').focus()
+    field.value = route.goal
+    field.focus()
   } finally {
     stream.getTracks().forEach((t) => t.stop())
     context.close()
     transcribing = false
     b.innerHTML = icon('mic')
-    label.textContent = 'Click to speak'
+    label.textContent = cur ? '' : 'Speak your goal'
     wave()
   }
-  if (launch) await action('start')
+  if (launch) await action(cur ? 'sendturn' : 'start')
 }
 async function boot() {
   state = await api('state')
@@ -711,14 +811,20 @@ async function boot() {
     const running =
       state.runs.some((r) => r.status === 'Running') ||
       cur?.status === 'Running'
-    if (!running && Date.now() - state.at < 180000) {
+    if (
+      !running &&
+      !cur &&
+      !state.queue.length &&
+      Date.now() - state.at < 180000
+    ) {
       if (Date.now() - pulseTime < 4000) return
       pulseTime = Date.now()
       try {
         const pulse = await api('pulse')
         if (
           pulse.id !== state.runs[0]?.id ||
-          pulse.status !== state.runs[0]?.status
+          pulse.status !== state.runs[0]?.status ||
+          pulse.queued !== state.queue.length
         ) {
           state = await api('state')
           shell()
@@ -739,12 +845,26 @@ async function boot() {
     }
     busy = true
     try {
-      const next = await api(running ? 'state' : 'scan')
+      const next = await api(
+        running || Date.now() - state.at < 180000 ? 'state' : 'scan',
+      )
       if (waiting || modal.open || record || transcribing) return
+      const prior = state.runs[0]?.id
       state = next
       shell()
-      if (view === 'Runs' && running) {
+      if (view === 'Runs') {
         if (cur) {
+          const head = state.runs[0]
+          if (
+            head &&
+            head.id !== prior &&
+            head.id !== cur.id &&
+            threadOf(head) === threadOf(cur) &&
+            !$('guidance')?.value &&
+            !share &&
+            !$('viewer')?.firstChild
+          )
+            return await show('Runs', head.id)
           const id = cur.id,
             latest = await api('detail', { id })
           if (viewedRun === id && view === 'Runs') {

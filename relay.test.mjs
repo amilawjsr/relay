@@ -74,6 +74,7 @@ else{
    process.exitCode=1
    return
  }
+ if(lead && prompt.includes('Recall conversation') && !prompt.includes('Earlier conversation'))throw Error('No conversation history')
  let result='Ready'
  if(lead)result=JSON.stringify(prompt.includes('"result":"Ready"')?{action:'finish',outcome:'Complete'}:{action:'delegate',id:1,task:'Build page'})
  else fs.writeFileSync('index.html','<h1>Ready</h1>')
@@ -182,8 +183,46 @@ else{
     })
     assert.equal((await until((r) => r.status === 'Done')).outcome, 'Complete')
     const second = await api('run', { cwd, goal: 'Stop me' })
+    await api('guide', { ...second, text: 'Preserve the title' })
+    const future = await api('enqueue', {
+      ...second,
+      text: 'Scheduled',
+      at: Date.now() + 60000,
+    })
+    const third = await api('enqueue', {
+      ...second,
+      text: 'Recall conversation',
+    })
     await api('stop', second)
     await delay(150)
     assert.equal((await api('detail', second)).status, 'Stopped')
+    assert.equal((await api('state')).queue.length, 2)
+    assert.match((await api('state')).queue[0].paused, /stopped/)
+    await api('queue', { op: 'resume', id: third.id })
+    run = { id: (await api('state')).runs[0].id }
+    const next = await until((x) => x.choice)
+    assert.equal(next.goal, 'Recall conversation')
+    assert.equal(next.history.length, 1)
+    assert.equal(next.history[0].guidance[0], 'Preserve the title')
+    for (let i = 0; i < 2; i++) {
+      const q = await until((r) => r.choice)
+      await api('resolve', { ...run, agent: 'claude', ticket: q.choice.ticket })
+    }
+    assert.equal((await until((r) => r.status === 'Done')).outcome, 'Complete')
+    assert.equal((await api('state')).queue.length, 1)
+    await api('queue', { id: future.id, op: 'cancel' })
+    assert.equal((await api('state')).queue.length, 0)
+    const scheduled = await api('enqueue', {
+      ...run,
+      text: 'Later turn',
+      at: Date.now() + 500,
+    })
+    assert.equal((await api('state')).queue[0].id, scheduled.id)
+    for (let n = 0; n < 40 && (await api('state')).queue.length; n++)
+      await delay(100)
+    const latest = (await api('state')).runs[0]
+    assert.equal(latest.goal, 'Later turn')
+    assert.equal(latest.thread, second.id)
+    await api('stop', { id: latest.id })
   },
 )
