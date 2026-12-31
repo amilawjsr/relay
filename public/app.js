@@ -106,7 +106,7 @@ function shell() {
          'run:' + r.id,
          '<span class="cut">' + esc(r.goal) + '</span>',
          'circle-dot',
-         'nav small',
+         'nav small' + (cur && threadOf(cur) === threadOf(r) ? ' current' : ''),
          r.goal,
        ),
      )
@@ -173,8 +173,8 @@ const folder = () =>
     cwd || 'New project',
   )
 function workspace() {
-  page.innerHTML = `<div class="grid"><div class="stack"><div class="between"><h1>New task</h1>${btn('reset', 'Reset', 'rotate-ccw', 'plain small tiny')}</div>
- <div class="card hero"><div class="voice"><canvas id="wave"></canvas>${btn('mic', '', 'mic', '', 'Start or stop recording').replace('<button', '<button id="mic"')}<div id="voiceLabel">Click to speak</div><small>${state.voice ? 'Whisper Large v3 Turbo · On device' : 'Local transcription unavailable'}</small></div>
+  page.innerHTML = `<div class="grid"><div class="stack"><div class="between"><div class="intro"><small>WORKSPACE</small><h1>What shall we build?</h1></div>${btn('reset', 'Reset', 'rotate-ccw', 'plain small tiny')}</div>
+ <div class="card hero"><div class="voice"><canvas id="wave"></canvas>${btn('mic', '', 'mic', '', 'Start or stop recording').replace('<button', '<button id="mic"')}<div id="voiceLabel">Speak your goal</div><small>${state.voice ? 'Whisper Large v3 Turbo · On device' : 'Local transcription unavailable'}</small></div>
  <div class="compose"><textarea id="goal" placeholder="Describe the outcome you want. Your orchestrator will choose the personas…" maxlength="24000">${esc(goal)}</textarea><div class="between">${folder()}${btn('start', 'Start run', 'play', 'primary')}</div><div class="flex small gap"><label class="flex grow"><input id="handsfree" type="checkbox" ${localStorage.handsfree === 'yes' ? 'checked' : ''}>Stop after 4 seconds of silence</label>${btn('voicehelp', 'Voice commands', 'audio-lines', 'plain tiny purple')}</div></div></div>
  <div class="between wrap"><h2>Quick setup</h2><div class="flex wrap">${btn('preset:solo', 'Solo', 'zap', 'small')}${btn('preset:build', 'Build & review', 'workflow', 'small')}${btn('preset:research', 'Research', 'layers', 'small')}</div></div><div id="team" class="card">${teamCard()}</div>
  ${state.runs.length ? runList(state.runs.slice(0, 3)) : ''}</div>
@@ -193,6 +193,15 @@ function wave() {
   c.scale(d, d)
   c.lineCap = 'round'
   c.lineWidth = 2.4
+  const spectrum = c.createLinearGradient(0, 0, w, 0)
+  for (const [i, col] of [
+    '#62e3cf',
+    '#8960fc',
+    '#ddb9ff',
+    '#9666ff',
+    '#68c8fc',
+  ].entries())
+    spectrum.addColorStop(i / 4, col)
   const live = record?.analyser,
     arr = new Uint8Array(128)
   if (live) live.getByteFrequencyData(arr)
@@ -210,7 +219,8 @@ function wave() {
               18 * Math.exp(-((t - 0.47) ** 2) / 0.01) +
               8 * Math.exp(-((t - 0.7) ** 2) / 0.012)) *
             (0.72 + 0.28 * Math.sin(i * 5.4 + sign))
-      c.strokeStyle = 'rgba(167,125,255,' + (0.93 - t * 0.78) + ')'
+      c.strokeStyle = spectrum
+      c.globalAlpha = 0.98 - t * 0.63
       c.beginPath()
       c.moveTo(x, 64 - y)
       c.lineTo(x, 64 + y)
@@ -260,6 +270,7 @@ function github() {
 async function show(v = view, id) {
   if (record || transcribing)
     throw Error('Finish recording and transcription first')
+  if (!id) document.body.classList.remove('focused')
   cleanScreen()
   cur = null
   history.replaceState(null, '', id ? '#run=' + id : location.pathname)
@@ -283,6 +294,7 @@ async function show(v = view, id) {
       const detail = await api('detail', { id })
       if (ver !== version) return
       cur = detail
+      shell()
       body = runView(cur)
     } else {
       cur = null
@@ -299,7 +311,9 @@ async function show(v = view, id) {
     body = github()
   }
   if (ver !== version) return
-  page.innerHTML = `<div class="stack ${id ? 'runpage' : ''}"><div class="between"><h1>${id ? 'Run monitor' : v}</h1>${id ? btn('view:Runs', 'All runs', 'chevron-left') : btn('view:Workspace', 'New task', 'plus', 'primary')}</div>${body}</div>`
+  page.innerHTML = id
+    ? '<div class="stack runpage">' + body + '</div>'
+    : `<div class="stack"><div class="between"><h1>${v}</h1>${btn('view:Workspace', 'New task', 'plus', 'primary')}</div>${body}</div>`
   if (id) updateRun(cur)
 }
 async function choose(b) {
@@ -323,7 +337,21 @@ function initial() {
 async function action(a) {
   const [k, x] = a.split(':'),
     i = Number(x)
-  if (k === 'panel') return panel(x)
+  if (k === 'focusdesk') {
+    document.body.classList.toggle('focused')
+    window.dispatchEvent(new Event('resize'))
+    return
+  }
+  if (k === 'files') {
+    panel('output')
+    $('artifacts').scrollIntoView({ block: 'nearest' })
+    return
+  }
+  if (k === 'panel') {
+    panel(x)
+    document.querySelector('.inscroll').scrollTop = 0
+    return
+  }
   if (k === 'sendturn') return sendTurn()
   if (k === 'step') {
     panel('flow')
@@ -373,6 +401,11 @@ async function action(a) {
       ticket: x,
       agent: cur.choice.options[Number(a.split(':')[2])].agent,
     })
+    return
+  }
+  if (k === 'jumpLatest') {
+    pinned = true
+    $('messages').scrollTop = $('messages').scrollHeight
     return
   }
   if (k === 'voicehelp')
@@ -754,7 +787,7 @@ async function microphone() {
     context.close()
     transcribing = false
     b.innerHTML = icon('mic')
-    label.textContent = cur ? '' : 'Click to speak'
+    label.textContent = cur ? '' : 'Speak your goal'
     wave()
   }
   if (launch) await action(cur ? 'sendturn' : 'start')

@@ -18,7 +18,7 @@ function chatView(r) {
   return `<div class="splitdesk">
   <section class="talk card"><div class="between section"><h2 class="flex">${icon('audio-lines')}Conversation</h2><small id="turn"></small></div>
   <div id="messages" tabindex="0" aria-label="Conversation history"></div>
-  <div id="outcome"></div><div id="pendingLine"></div>
+  <div id="outcome"></div><div id="latest" hidden>${btn('jumpLatest', 'Latest', 'arrow-down', 'small')}</div><div id="pendingLine"></div>
   <div id="steer"><textarea rows="2" id="guidance" aria-label="Follow-up message" placeholder="Ask a follow-up or refine the goal…" maxlength="24000">${esc(drafts.get(threadOf(r)) || '')}</textarea>
   <div class="between wrap"><select id="delivery" aria-label="Message timing"><option value="next">Next turn</option><option value="guide">Guide this run</option><option value="later">Schedule…</option></select>
   <div class="flex"><small id="voiceLabel"></small>${btn('mic', '', 'mic', 'plain', 'Dictate follow-up').replace('<button', '<button id="mic"')}${btn('sendturn', '', 'arrow-up', 'primary', 'Send message')}</div></div>
@@ -87,23 +87,7 @@ function usageMap(r) {
     }
   }
   const list = [...groups]
-  const flow = r.steps
-    .map((s, i) =>
-      btn(
-        'step:' + i,
-        logo(s.agent) + '<small>' + esc(s.persona || s.role) + '</small>',
-        '',
-        'node ' +
-          (s.status === 'Running'
-            ? 'liveNode'
-            : s.status === 'Failed'
-              ? 'errorNode'
-              : ''),
-        harness(s.agent) + ' · ' + s.status,
-      ),
-    )
-    .join(icon('arrow-right'))
-  return `<div class="pathway">${flow}</div><div class="pad stats"><div class="between"><h2>Turn usage</h2><small>${r.files?.length || 0} ${r.files?.length === 1 ? 'file' : 'files'} changed</small></div>
+  return `<div class="pad stats"><div class="between"><h2>Turn usage</h2><small>${r.files?.length || 0} ${r.files?.length === 1 ? 'file' : 'files'} changed</small></div>
  <div class="strip">${list.map(([key, v], i) => `<i style="width:${(100 * v.sum) / (total || 1)}%;background:${colors[i]}"></i>`).join('')}</div>
  ${list
    .map(([key, v], i) => {
@@ -180,6 +164,7 @@ function updateChat(r, replace) {
   )
   replace('countsteps', r.steps.length + ' steps')
   replace('meters', usageMap(r))
+  drawRail(r, replace, list)
   const mode = $('delivery')
   mode.options[1].disabled = !active || !r.team
   if (!active && mode.value === 'guide' && !$('guidance').value)
@@ -202,6 +187,7 @@ function updateChat(r, replace) {
   if (!chat.onscroll)
     chat.onscroll = () => {
       pinned = chat.scrollHeight - chat.clientHeight - chat.scrollTop < 65
+      $('latest').hidden = pinned
     }
   const past = r.history
     .map(
@@ -236,11 +222,11 @@ function updateChat(r, replace) {
         `<div class="assignment">${icon('arrow-right')}<span>${esc(s.persona || s.role)} · ${esc(s.note.split('\n').at(-1).slice(0, 500))}</span></div>`,
       ])
     if (i === r.steps.length - 1 && r.outcome) continue
-    const clipped = text.length > 680
+    const clipped = text.length > 360
     lines.push([
       s.end || Date.now() + 1,
       bubble(
-        clipped ? text.slice(0, 680) + '…' : text,
+        clipped ? text.slice(0, 360) + '…' : text,
         title,
         s.end ? timeOf(s.end) : s.status,
         s.agent,
@@ -477,4 +463,63 @@ function formatResult(value, run) {
     else html += '<strong>' + esc(m[4]) + '</strong>'
   }
   return html + esc(str.slice(end))
+}
+
+function duration(ms) {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  return seconds >= 60
+    ? Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's'
+    : seconds + 's'
+}
+function drawRail(r, replace, list) {
+  const latest = r.steps.at(-1)
+  const active = r.status === 'Running'
+  const rail = $('routeRail')
+  const previous = rail.dataset.length
+  const bottom = rail.scrollLeft
+  replace(
+    'routeRail',
+    r.steps
+      .map((s, i) => {
+        const card = `<span class="stepicon">${logo(s.agent)}${s.status === 'Done' ? '<i>' + icon('check') + '</i>' : ''}</span>
+ <span class="grow"><strong class="cut">${esc(s.persona || s.role)}</strong><small class="cut">${esc(harness(s.agent))}${s.end && s.start ? ' · ' + duration(s.end - s.start) : ''}</small></span>`
+        return btn(
+          'step:' + i,
+          card,
+          '',
+          'routeStep ' +
+            (s.status === 'Running'
+              ? 'liveNode'
+              : s.status === 'Failed'
+                ? 'errorNode'
+                : s.status === 'Needs choice'
+                  ? 'warnNode'
+                  : ''),
+          harness(s.agent) +
+            ' · ' +
+            s.status +
+            ' · ' +
+            (s.tokens == null
+              ? 'Tokens unreported'
+              : s.tokens.toLocaleString() + ' tokens'),
+        )
+      })
+      .join('<span class="joiner">' + icon('arrow-right') + '</span>'),
+  )
+  rail.dataset.length = r.steps.length
+  rail.scrollLeft = previous !== rail.dataset.length ? rail.scrollWidth : bottom
+  const text = r.choice
+    ? 'Waiting for your choice'
+    : active
+      ? latest.activity || 'Starting ' + harness(latest.agent)
+      : r.status === 'Done'
+        ? 'Outcome ready'
+        : latest.error || r.status
+  const files = r.files?.length || 0
+  replace(
+    'nowline',
+    `<button data-a="panel:activity" class="plain grow small">${icon('activity')}<span class="cut" title="${esc(text)}">${esc(text)}</span></button>
+ ${btn('files', files + ' file' + (files === 1 ? '' : 's'), 'file-code-2', 'plain small')}
+ ${btn('panel:waiting', list.length + ' queued', 'clock-3', 'plain small')}`,
+  )
 }

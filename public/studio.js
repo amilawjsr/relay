@@ -199,7 +199,11 @@ function cleanScreen() {
 function runView(r) {
   viewedRun = r.id
   feed = true
-  return `<div class="between wrap turnhead"><div class="flex"><span id="rstatus"></span><small id="elapsed"></small></div><div class="flex" id="actions"></div></div><div id="choice" role="alert"></div>${chatView(r)}`
+  return `<section class="runhead"><div class="between wrap turnhead"><div class="grow">
+  <div class="flex"><span id="rstatus"></span><small id="elapsed"></small></div><h1 class="cut" title="${esc(r.goal)}">${esc(r.goal)}</h1></div>
+  <div class="flex"><div class="flex" id="actions"></div>${btn('focusdesk', '', 'panel-left', 'small', 'Toggle focus view')}</div></div>
+  <div id="routeRail"></div><div id="nowline"></div></section>
+  <div id="choice" role="alert"></div>${chatView(r)}`
 }
 const timeOf = (t) => new Date(t).toLocaleTimeString([], { hour12: false })
 function updateRun(r) {
@@ -223,8 +227,8 @@ function updateRun(r) {
 
   replace(
     'elapsed',
-    Math.round(((r.end || Date.now()) - r.start) / 1000) +
-      's · ' +
+    duration((r.end || Date.now()) - r.start) +
+      ' · ' +
       (r.steps.some((s) => s.tokens != null)
         ? r.steps.reduce((a, x) => a + (x.tokens || 0), 0).toLocaleString() +
           ' reported tokens'
@@ -250,7 +254,7 @@ function updateRun(r) {
           icon(r.status === 'Done' ? 'circle-check' : 'circle-alert') +
           (r.status === 'Done' ? 'Outcome' : esc(r.status)) +
           '</h2><pre>' +
-          formatResult(outcome || error,r) +
+          formatResult(outcome || error, r) +
           '</pre></div>'
       : '',
   )
